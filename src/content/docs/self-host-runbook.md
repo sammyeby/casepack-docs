@@ -13,7 +13,7 @@ Every step here runs in our self-host QA against the published bundle: install, 
 
 You need:
 
-- A Linux server (or a Mac for evaluation) with **Docker Engine 24+ and Docker Compose v2**, or **Podman with `podman compose`**.
+- A Linux server (or a Mac for evaluation) with **Docker Engine 28+ and Docker Compose v2**, or **Podman with `podman compose`**. Before Docker Engine 28, other machines on the same network can reach ports published only to the server itself, such as the Keycloak admin console.
 - `git` and `openssl`.
 - At least 15 GB of free disk for the images and your data.
 - Outbound HTTPS from the server to `https://licensing.samuelumeh.com`.
@@ -21,7 +21,7 @@ You need:
 - A **CasePack Self-Hosted entitlement**, and an account on the [licensing portal](https://licensing.samuelumeh.com/portal).
 
 :::caution[Trusted network only]
-The bundle serves plain HTTP. Until TLS is supported, run it only on a network you trust, such as your office LAN or a VPN. Keycloak refuses HTTP sign-in from public client addresses.
+The bundle serves plain HTTP. Until TLS is supported, run it only on a network you trust, such as your office LAN or a VPN. Keycloak is set to refuse HTTP sign-in from public client addresses, but don't rely on it: with Docker Desktop or rootless Podman, Keycloak sees every client as a private address.
 :::
 
 The bundle uses these ports on the server:

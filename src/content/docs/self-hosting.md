@@ -38,7 +38,7 @@ from an environment name, hostname, database, or workload.
 
 ## Prerequisites
 
-- Docker Engine 24+ with Docker Compose v2, or a compatible Podman Compose setup
+- Docker Engine 28+ with Docker Compose v2, or a compatible Podman Compose setup
 - A private CasePack design-partner entitlement
 - A short-lived enrollment code for one available deployment slot, created in
   the licensing portal

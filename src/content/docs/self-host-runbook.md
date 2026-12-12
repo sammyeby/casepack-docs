@@ -20,11 +20,11 @@ You need:
 - An **SMTP server**. CasePack sends user invitations through it, and won't invite users without it.
 - A **CasePack Self-Hosted entitlement**, and an account on the [licensing portal](https://licensing.samuelumeh.com/portal).
 
-:::caution[Trusted network only]
-The bundle serves plain HTTP. Until TLS is supported, run it only on a network you trust, such as your office LAN or a VPN. Keycloak is set to refuse HTTP sign-in from public client addresses, but don't rely on it: with Docker Desktop or rootless Podman, Keycloak sees every client as a private address.
+:::caution[HTTPS for your team]
+Browsers allow CasePack's sign-in only over HTTPS or on the server itself (`localhost`). Over plain HTTP, your team can't sign in from their own PCs. To serve them, use the [HTTPS setup](#serve-your-team-over-https): a DNS name for the server and a certificate for it. Plan it before the first start.
 :::
 
-The bundle uses these ports on the server:
+Over plain HTTP, the bundle uses these ports on the server:
 
 | Port | Service | Who needs to reach it |
 |---|---|---|
@@ -34,7 +34,7 @@ The bundle uses these ports on the server:
 | 8333 | Evidence storage (S3) | Your users' browsers, for evidence uploads and downloads |
 | 8082 | Keycloak admin console | Only you. It listens on the server itself (`127.0.0.1`). |
 
-PostgreSQL isn't published on the server. To reach the admin console from another machine, open an SSH tunnel and then go to `http://localhost:8082/admin/`:
+With the HTTPS setup, only its TLS front is published: CasePack on 443, the API on 8443, sign-in on 8444 and evidence storage on 8445, all on your DNS name. PostgreSQL isn't published either way. To reach the admin console from another machine, open an SSH tunnel and then go to `http://localhost:8082/admin/`:
 
 ```bash
 ssh -L 8082:localhost:8082 <your-server>
@@ -60,7 +60,7 @@ Edit `.env` and fill in these settings. Generate each secret separately. Never r
 
 | Setting | Value |
 |---|---|
-| `DB_PASS`, `KC_DB_PASS`, `KC_ADMIN_PASS` | One `openssl rand -hex 32` each |
+| `DB_PASS`, `DB_APP_PASS`, `KC_DB_PASS`, `KC_ADMIN_PASS` | One `openssl rand -hex 32` each. `DB_APP_PASS` is the API's own database role; the API doesn't connect as the database superuser. |
 | `S3_ACCESS_KEY` | `openssl rand -hex 16` |
 | `S3_SECRET_KEY` | `openssl rand -hex 32` |
 | `CASEPACK_KEYCLOAK_SA_CLIENT_SECRET` | `openssl rand -hex 32` |
@@ -75,8 +75,37 @@ Leave these as shipped:
 - `CASEPACK_API_VERSION` and `CASEPACK_SPA_VERSION`: the versions this bundle was tested with.
 
 :::caution
-Keycloak reads the SMTP settings and the service-account secret only on its **first** start. To change SMTP later, see [Sign In and Invite Users](#6-sign-in-and-invite-users). To rotate the service-account secret, open the Keycloak admin console (`http://localhost:8082/admin/`, realm **casepack**; see [the ports](#before-you-start) for the tunnel) at **Clients** → **casepack-user-manager** → **Credentials** and click **Regenerate**. Copy the new secret into `CASEPACK_KEYCLOAK_SA_CLIENT_SECRET` in `.env`, then run `docker compose up -d`.
+Keycloak reads its realm settings only on its **first** start: SMTP, the service-account secret, and the address users sign in from (the HTTPS setup). Set them before you start. To change SMTP later, see [Sign In and Invite Users](#6-sign-in-and-invite-users). To rotate the service-account secret, open the Keycloak admin console (`http://localhost:8082/admin/`, realm **casepack**; see [the ports](#before-you-start) for the tunnel) at **Clients** → **casepack-user-manager** → **Credentials** and click **Regenerate**. Copy the new secret into `CASEPACK_KEYCLOAK_SA_CLIENT_SECRET` in `.env`, then run `docker compose up -d`.
 :::
+
+### Serve your team over HTTPS
+
+Skip this to evaluate CasePack on the server itself. To let your team sign in from their PCs:
+
+1. Choose a DNS name for the server, such as `casepack.example.com`, and point it at the server.
+2. Get a certificate for that name from your usual certificate authority. Save the certificate with its intermediates as `tls/fullchain.pem`, and the key as `tls/privkey.pem`:
+
+   ```bash
+   chmod 600 tls/privkey.pem
+   ```
+
+3. In `.env`, set:
+
+   ```bash
+   CASEPACK_HOSTNAME=casepack.example.com
+   COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml
+   ```
+
+   With Podman, use `COMPOSE_FILE=docker-compose.yml:docker-compose.podman.yml:docker-compose.https.yml`. `COMPOSE_FILE` makes every `docker compose` command below, and `activate.sh`, use the HTTPS setup.
+
+Your team then opens `https://casepack.example.com`. The API, sign-in and evidence storage use the same name on ports 8443, 8444 and 8445, so allow those through your firewall too. To use other ports, see the HTTPS section of `.env.example`.
+
+When the certificate is renewed, replace the two files and run:
+
+```bash
+docker compose run --rm tls-certs
+docker compose restart tls-front
+```
 
 ## 3. Start CasePack
 
@@ -108,27 +137,27 @@ docker compose logs api | grep "entered SETUP"
 2. Under **CasePack Self-Hosted entitlement**, choose the deployment to enroll: **Primary**, or **Recovery/test** for a second deployment.
 3. Click **Create enrollment code**.
 
-The code works once and expires after **10 minutes**, so have the next step ready. Save it to a file without showing it on screen:
-
-```bash
-umask 077
-read -rsp 'Enrollment code: ' code && printf '%s' "$code" > ~/casepack-enrollment-code; unset code; echo
-```
-
-Don't put the code in `.env`, in a command line or in a ticket.
+The code works once and expires after **10 minutes**, so have the next step ready. Don't put the code in `.env`, in a command line or in a ticket.
 
 Each deployment slot holds one installation. To move CasePack to another server, or to free the Recovery/test slot, click **Revoke** next to the old deployment in the portal first. It stops renewing at once, and becomes read-only when its current credential expires. Then create a code for the slot and enroll the new server.
 
 ## 5. Enroll
 
-From the `casepack` directory:
+From the `casepack` directory, run `activate.sh` and paste the code when it asks. It doesn't show what you paste:
 
 ```bash
+./activate.sh
+```
+
+To enroll from a script instead, save the code to a file only you can read, and pass the file:
+
+```bash
+(umask 077; read -rsp 'Enrollment code: ' code && printf '%s' "$code" > ~/casepack-enrollment-code); echo
 ./activate.sh --code-file ~/casepack-enrollment-code
 rm ~/casepack-enrollment-code
 ```
 
-`activate.sh` uses Docker Compose if it's installed, and Podman Compose otherwise. A successful enrollment prints:
+`activate.sh` refuses a file others can read, and passes the code to CasePack on its input, never on a command line. It uses Docker Compose if it's installed, and Podman Compose otherwise. A successful enrollment prints:
 
 ```text
 Enrollment complete.
@@ -150,7 +179,7 @@ If the code expired before you used it, create a new one. If `activate.sh` repor
 
 ## 6. Sign In and Invite Users
 
-Open `http://localhost:3000` (or your server's address) and sign in with the administrator email and initial password from `.env`. Keycloak asks you to choose a new password.
+Open `https://` and your DNS name with the HTTPS setup, or `http://localhost:3000` on the server itself, and sign in with the administrator email and initial password from `.env`. Keycloak asks you to choose a new password.
 
 To add people, use **Create User** on the users page. See [Users & Roles](/users-roles/) for the roles. Each person gets an invitation email to set their password and verify their address.
 
@@ -202,7 +231,8 @@ Your `.env` pins the versions you installed, so `git pull` alone doesn't upgrade
 
    Add any setting listed with `<`, and read its comment in `.env.example`.
 4. Set `CASEPACK_API_VERSION` and `CASEPACK_SPA_VERSION` in `.env` to the announced versions.
-5. Pull the images and restart:
+5. If the bundle's `compatibility.yaml` lists **`realmChanges`** since your version, apply each in the Keycloak admin console as described there. Keycloak reads the realm file only on its first start, so an upgrade doesn't apply them.
+6. Pull the images and restart:
 
    ```bash
    docker compose pull
@@ -215,7 +245,6 @@ An upgrade keeps the installation, its credential and your data: CasePack doesn'
 
 Not yet covered by our QA, so contact us before you rely on them:
 
-- Serving CasePack on your own domain behind TLS. This involves `KEYCLOAK_HOSTNAME`, `API_URL`, `OIDC_AUTHORITY`, `CORS_ORIGINS`, `CASEPACK_KEYCLOAK_SPA_REDIRECT_URI` and `S3_PUBLIC_ENDPOINT`.
 - Restoring from backup, and reconciling the licensing state afterwards.
 - Rolling back to an earlier version.
 - Replacing a deployment's identity, for example after losing the `licensing-state` volume.

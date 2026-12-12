@@ -17,7 +17,7 @@ Open `tasks/<name>/todo.md`. Its `Status:` line says `Active`, `Paused` or `Comp
 grep -l '^Status: Active' tasks/*/todo.md
 ```
 
-Work happens on a branch, so until it merges, the latest `todo.md` is on that branch: in your checkout while the agent works there, or in the pull request.
+This repository is public, so task folders are local to your checkout: `.gitignore` ignores everything in `tasks/` except this file.
 
 ## Rules for agents
 

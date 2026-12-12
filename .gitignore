@@ -20,3 +20,7 @@ node_modules/
 .astro/
 
 .agents/
+
+# Agent task folders are local: this repository is public.
+tasks/*
+!tasks/README.md

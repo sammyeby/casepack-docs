@@ -51,7 +51,7 @@ Row actions let Owners and CasePack Admins view deliveries, copy the masked secr
 ## How It Works
 
 1. Your PSA tool sends a signed POST request to `/api/webhooks/intake/{endpointId}`
-2. The CasePack API verifies the `X-Webhook-Signature` HMAC header
+2. The CasePack API verifies the `X-Webhook-Signature` HMAC header and the `X-Webhook-Timestamp`
 3. The endpoint's source type selects the payload mapper
 4. The payload is mapped to incident fields (title, description, severity)
 5. A new incident is created in the webhook's tenant
@@ -67,18 +67,31 @@ Row actions let Owners and CasePack Admins view deliveries, copy the masked secr
 }
 ```
 
+## Signing a Request
+
+Each request carries two headers:
+
+- `X-Webhook-Timestamp`: the current time in Unix seconds.
+- `X-Webhook-Signature`: `sha256=` followed by the hex HMAC-SHA256 of **the timestamp, a dot, and the raw body** (`timestamp + "." + body`), keyed with the endpoint's secret token.
+
+CasePack refuses a timestamp more than five minutes from its own clock, so keep the sender's clock in sync. It also recognises a request it has already accepted: sending the same signed request again returns `{"status":"duplicate"}` and creates nothing. A captured request can't be replayed to create incidents.
+
 ## Testing a Webhook
 
-Use `curl` to test a webhook after computing an HMAC-SHA256 signature over the raw JSON body with the endpoint's secret token:
+With `curl` and `openssl`:
 
 ```bash
+ts=$(date +%s)
+body='{"title": "Test incident", "description": "Test description", "severity": "low"}'
+sig=$(printf '%s.%s' "$ts" "$body" | openssl dgst -sha256 -hmac "$SECRET" -hex | sed 's/^.* //')
 curl -X POST https://your-instance/api/webhooks/intake/{endpointId} \
   -H "Content-Type: application/json" \
-  -H "X-Webhook-Signature: sha256=<hex-hmac>" \
-  -d '{"title": "Test incident", "description": "Test description", "severity": "low"}'
+  -H "X-Webhook-Timestamp: $ts" \
+  -H "X-Webhook-Signature: sha256=$sig" \
+  --data "$body"
 ```
 
-A valid request returns `{"status":"processed","incidentId":"..."}`. Missing or invalid signatures, and unknown endpoint URLs, return `401` with `{"status":"failed","error":"Invalid signature"}`. CasePack checks the signature before it stores anything, so a rejected request keeps no payload; the delivery history shows the attempt as failed.
+A valid request returns `{"status":"processed","incidentId":"..."}`. Missing or invalid signatures, a missing or stale timestamp, and unknown endpoint URLs return `401` with `{"status":"failed","error":"Invalid signature"}`. CasePack checks the signature before it stores anything, so a rejected request keeps no payload; the delivery history shows the attempt as failed.
 
 ## Tips & Best Practices
 
